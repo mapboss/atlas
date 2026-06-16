@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas Map Demo — MAPBOSS</title>
+  <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
+  <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3/dist/pmtiles.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0d0d0d; }
+
+    #map { width: 100vw; height: 100vh; }
+
+    /* ── Topbar ── */
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      display: flex; align-items: center; gap: 8px;
+      padding: 12px 16px;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.55) 0%, transparent 100%);
+      pointer-events: none;
+    }
+    #topbar > * { pointer-events: auto; }
+
+    #brand { font-size: 13px; font-weight: 700; letter-spacing: 0.08em; color: #fff; opacity: 0.9; margin-right: 4px; }
+    #brand span { opacity: 0.45; font-weight: 400; }
+
+    .style-btn {
+      padding: 5px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.85);
+      cursor: pointer; font-size: 12px; font-weight: 500; letter-spacing: 0.02em;
+      backdrop-filter: blur(8px); transition: background 0.15s, border-color 0.15s;
+    }
+    .style-btn:hover { background: rgba(255,255,255,0.18); border-color: rgba(255,255,255,0.4); }
+    .style-btn.active { background: rgba(255,255,255,0.9); color: #111; border-color: transparent; }
+
+    .divider { width: 1px; height: 18px; background: rgba(255,255,255,0.18); flex-shrink: 0; }
+
+    #btn-3d {
+      padding: 5px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.55);
+      cursor: pointer; font-size: 12px; font-weight: 500;
+      backdrop-filter: blur(8px); transition: background 0.15s, color 0.15s;
+    }
+    #btn-3d:hover { background: rgba(255,255,255,0.18); color: rgba(255,255,255,0.9); }
+    #btn-3d.on { background: rgba(255,255,255,0.9); color: #111; border-color: transparent; }
+
+    #btn-tour {
+      padding: 5px 14px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.75);
+      cursor: pointer; font-size: 12px; font-weight: 500;
+      backdrop-filter: blur(8px); transition: background 0.15s, color 0.15s;
+    }
+    #btn-tour:hover { background: rgba(255,255,255,0.18); color: #fff; }
+    #btn-tour.on { background: rgba(255,255,255,0.9); color: #111; border-color: transparent; }
+
+    #editor-link {
+      margin-left: auto; padding: 5px 14px; border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.08); color: rgba(255,255,255,0.75);
+      font-size: 12px; font-weight: 500; text-decoration: none;
+      backdrop-filter: blur(8px); transition: background 0.15s;
+    }
+    #editor-link:hover { background: rgba(255,255,255,0.18); color: #fff; }
+
+    /* ── Loading ── */
+    #loading {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      background: #0d0d0d; transition: opacity 0.4s;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+    .spinner {
+      width: 32px; height: 32px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.12);
+      border-top-color: rgba(255,255,255,0.6);
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* ── Tour card ── */
+    #tour-panel {
+      position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+      width: 360px; z-index: 10;
+      background: rgba(8,8,10,0.78); backdrop-filter: blur(20px) saturate(1.4);
+      border: 1px solid rgba(255,255,255,0.1); border-radius: 18px;
+      padding: 16px 18px 14px;
+      transition: opacity 0.35s, transform 0.35s;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    #tour-panel.hidden { opacity: 0; pointer-events: none; transform: translateX(-50%) translateY(14px); }
+
+    #tour-city-tag {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+      padding: 3px 9px; border-radius: 10px; margin-bottom: 10px;
+      background: var(--city-color, #888); color: #fff;
+      transition: background 0.4s;
+    }
+
+    #tour-name-th {
+      font-size: 18px; font-weight: 700; color: #fff; line-height: 1.3;
+      margin-bottom: 2px;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.35s 0.05s, transform 0.35s 0.05s;
+    }
+    #tour-name-en {
+      font-size: 12px; color: rgba(255,255,255,0.45); margin-bottom: 8px;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.35s 0.1s, transform 0.35s 0.1s;
+    }
+    #tour-desc {
+      font-size: 12.5px; line-height: 1.65; color: rgba(255,255,255,0.6);
+      min-height: 40px;
+      opacity: 0; transform: translateY(6px);
+      transition: opacity 0.35s 0.15s, transform 0.35s 0.15s;
+    }
+    #tour-panel.text-in #tour-name-th,
+    #tour-panel.text-in #tour-name-en,
+    #tour-panel.text-in #tour-desc {
+      opacity: 1; transform: translateY(0);
+    }
+
+    /* progress bar */
+    #tour-progress-wrap {
+      height: 2px; background: rgba(255,255,255,0.08); border-radius: 2px;
+      margin: 12px 0 10px; overflow: hidden;
+    }
+    #tour-progress-bar {
+      height: 100%; width: 0%; border-radius: 2px;
+      background: var(--city-color, #888);
+      transition: background 0.4s;
+    }
+
+    #tour-footer { display: flex; align-items: center; gap: 8px; }
+
+    #tour-dots { display: flex; gap: 5px; flex: 1; flex-wrap: wrap; }
+    .tour-dot {
+      width: 6px; height: 6px; border-radius: 50%;
+      background: rgba(255,255,255,0.2); cursor: pointer;
+      transition: background 0.25s, transform 0.25s;
+    }
+    .tour-dot.active { background: var(--city-color, #fff); transform: scale(1.35); }
+    .tour-dot:hover { background: rgba(255,255,255,0.5); }
+
+    #tour-controls { display: flex; gap: 4px; flex-shrink: 0; }
+    .ctrl-btn {
+      width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.7);
+      cursor: pointer; font-size: 14px; display: flex; align-items: center; justify-content: center;
+      transition: background 0.15s;
+    }
+    .ctrl-btn:hover { background: rgba(255,255,255,0.18); color: #fff; }
+
+    .maplibregl-ctrl-bottom-right { bottom: 110px !important; }
+    .maplibregl-ctrl-bottom-left  { bottom: 110px !important; }
+    .maplibregl-ctrl-attrib { font-size: 10px !important; }
+  </style>
+</head>
+<body>
+
+<div id="loading"><div class="spinner"></div></div>
+<div id="map"></div>
+
+<div id="topbar">
+  <div id="brand">ATLAS <span>by MAPBOSS</span></div>
+  <button class="style-btn active" data-style="light" onclick="switchStyle(this)">Light</button>
+  <button class="style-btn" data-style="dark" onclick="switchStyle(this)">Dark</button>
+  <button class="style-btn" data-style="mbstyle" onclick="switchStyle(this)">Standard</button>
+  <div class="divider"></div>
+  <button id="btn-3d" onclick="toggle3D(this)">3D Buildings</button>
+  <div class="divider"></div>
+  <button id="btn-tour" onclick="toggleTour()">Tour</button>
+  <a id="editor-link" href="editor.html">Style Editor →</a>
+</div>
+
+<!-- Tour card -->
+<div id="tour-panel" class="hidden">
+  <div id="tour-city-tag">Bangkok</div>
+  <div id="tour-name-th"></div>
+  <div id="tour-name-en"></div>
+  <div id="tour-desc"></div>
+  <div id="tour-progress-wrap"><div id="tour-progress-bar"></div></div>
+  <div id="tour-footer">
+    <div id="tour-dots"></div>
+    <div id="tour-controls">
+      <button class="ctrl-btn" onclick="tourPrev()" title="Previous">‹</button>
+      <button class="ctrl-btn" id="btn-play-pause" onclick="tourTogglePlay()" title="Play/Pause">⏸</button>
+      <button class="ctrl-btn" onclick="tourNext()" title="Next">›</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ════════════════════════════════════════════
+   MAP SETUP
+════════════════════════════════════════════ */
+const STYLES = {
+  light:   'styles/light.json',
+  dark:    'styles/dark.json',
+  mbstyle: 'styles/mbstyle.json',
+};
+const LABELS = { light: 'Light', dark: 'Dark', mbstyle: 'Standard' };
+
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles', protocol.tile.bind(protocol));
+
+let currentStyle = 'light';
+let buildings3D  = false;
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: STYLES.light,
+  center: [100.5018, 13.7563],
+  zoom: 10,
+  attributionControl: { compact: true },
+});
+map.addControl(new maplibregl.NavigationControl(), 'bottom-right');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left');
+
+map.on('load', () => {
+  document.getElementById('loading').classList.add('hidden');
+  apply3DVisibility();
+});
+
+function toggle3D(btn) {
+  buildings3D = !buildings3D;
+  btn.classList.toggle('on', buildings3D);
+  apply3DVisibility();
+}
+function apply3DVisibility() {
+  if (!map.isStyleLoaded()) return;
+  const vis = buildings3D ? 'visible' : 'none';
+  if (map.getLayer('3d-buildings')) map.setLayoutProperty('3d-buildings', 'visibility', vis);
+}
+
+function switchStyle(btn) {
+  const style = btn.dataset.style;
+  if (style === currentStyle) return;
+  document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  const center = map.getCenter(), zoom = map.getZoom();
+  const bearing = map.getBearing(), pitch = map.getPitch();
+  map.setStyle(STYLES[style]);
+  map.once('styledata', () => {
+    map.jumpTo({ center, zoom, bearing, pitch });
+    apply3DVisibility();
+  });
+  currentStyle = style;
+}
+
+/* ════════════════════════════════════════════
+   TOUR DATA
+════════════════════════════════════════════ */
+const TOUR = [
+  {
+    city: 'กรุงเทพฯ', cityEn: 'Bangkok', color: '#f59e0b',
+    nameTh: 'วัดพระแก้ว',
+    nameEn: 'Temple of the Emerald Buddha',
+    desc: 'วัดคู่พระบรมมหาราชวัง เป็นที่ประดิษฐานพระพุทธมหามณีรัตนปฏิมากร พระคู่บ้านคู่เมืองไทย',
+    center: [100.4913, 13.7500], zoom: 17, pitch: 60, bearing: -30, flyDuration: 4000,
+  },
+  {
+    city: 'กรุงเทพฯ', cityEn: 'Bangkok', color: '#f59e0b',
+    nameTh: 'วัดอรุณราชวรารามราชวรมหาวิหาร',
+    nameEn: 'Wat Arun — Temple of Dawn',
+    desc: 'สัญลักษณ์อันโดดเด่นริมแม่น้ำเจ้าพระยา ยอดปรางค์สูง 79 เมตร ตระหง่านตระการตา',
+    center: [100.4862, 13.7437], zoom: 17, pitch: 55, bearing: 100, flyDuration: 3000,
+  },
+  {
+    city: 'เชียงใหม่', cityEn: 'Chiang Mai', color: '#10b981',
+    nameTh: 'วัดพระธาตุดอยสุเทพ',
+    nameEn: 'Doi Suthep Temple',
+    desc: 'วัดศักดิ์สิทธิ์บนยอดดอยสูง 1,073 เมตร มองเห็นทิวทัศน์เมืองเชียงใหม่ทอดยาวสวยงาม',
+    center: [98.9219, 18.8048], zoom: 16, pitch: 65, bearing: 15, flyDuration: 5500,
+  },
+  {
+    city: 'เชียงใหม่', cityEn: 'Chiang Mai', color: '#10b981',
+    nameTh: 'เมืองเก่าเชียงใหม่',
+    nameEn: 'Chiang Mai Old City',
+    desc: 'ใจกลางเมืองประวัติศาสตร์ล้อมรอบด้วยคูเมืองกว่า 700 ปี แหล่งรวมวัดวาอารามและวัฒนธรรมล้านนา',
+    center: [98.9950, 18.7884], zoom: 16, pitch: 50, bearing: -15, flyDuration: 3500,
+  },
+  {
+    city: 'ภูเก็ต', cityEn: 'Phuket', color: '#3b82f6',
+    nameTh: 'หาดป่าตอง',
+    nameEn: 'Patong Beach',
+    desc: 'ชายหาดที่มีชีวิตชีวาที่สุดในภูเก็ต ยาวกว่า 3 กิโลเมตร ท่ามกลางทะเลอันดามันสีฟ้าครามงดงาม',
+    center: [98.2978, 7.8951], zoom: 14, pitch: 50, bearing: 25, flyDuration: 6000,
+  },
+  {
+    city: 'ภูเก็ต', cityEn: 'Phuket', color: '#3b82f6',
+    nameTh: 'พระใหญ่ภูเก็ต',
+    nameEn: 'Big Buddha Phuket',
+    desc: 'พระพุทธมิ่งมงคลเอกนาคคีรี สูง 45 เมตร ตั้งอยู่บนยอดเขานาคเกิด มองเห็นทะเลทั้งสองฝั่ง',
+    center: [98.3088, 7.8274], zoom: 15, pitch: 65, bearing: 10, flyDuration: 3500,
+  },
+];
+
+/* ════════════════════════════════════════════
+   TOUR LOGIC
+════════════════════════════════════════════ */
+const DWELL_MS = 6000;
+
+let tourActive  = false;
+let tourPlaying = false;
+let tourIndex   = 0;
+let dwellTimer  = null;
+let progressAnim = null;
+let progressStart = 0;
+
+/* build dots */
+const dotsEl = document.getElementById('tour-dots');
+TOUR.forEach((_, i) => {
+  const d = document.createElement('div');
+  d.className = 'tour-dot' + (i === 0 ? ' active' : '');
+  d.onclick = () => jumpToStop(i);
+  dotsEl.appendChild(d);
+});
+
+function toggleTour() {
+  tourActive = !tourActive;
+  document.getElementById('btn-tour').classList.toggle('on', tourActive);
+  const panel = document.getElementById('tour-panel');
+  if (tourActive) {
+    panel.classList.remove('hidden');
+    tourIndex = 0;
+    tourPlaying = true;
+    flyToStop(tourIndex);
+  } else {
+    stopTour();
+    panel.classList.add('hidden');
+  }
+}
+
+function stopTour() {
+  tourPlaying = false;
+  clearTimeout(dwellTimer);
+  cancelProgressAnim();
+  document.getElementById('btn-play-pause').textContent = '▶';
+}
+
+function flyToStop(idx) {
+  const stop = TOUR[idx];
+  updateCard(stop);
+  updateDots(idx);
+
+  map.flyTo({
+    center:   stop.center,
+    zoom:     stop.zoom,
+    pitch:    stop.pitch,
+    bearing:  stop.bearing,
+    duration: stop.flyDuration,
+    essential: true,
+  });
+
+  map.once('moveend', () => {
+    if (!tourActive || !tourPlaying) return;
+    startDwell();
+  });
+}
+
+function jumpToStop(idx) {
+  tourIndex = idx;
+  cancelProgressAnim();
+  clearTimeout(dwellTimer);
+  flyToStop(idx);
+  if (!tourPlaying) {
+    tourPlaying = true;
+    document.getElementById('btn-play-pause').textContent = '⏸';
+  }
+}
+
+function startDwell() {
+  progressStart = performance.now();
+  animateProgress(progressStart);
+  dwellTimer = setTimeout(() => {
+    if (!tourActive || !tourPlaying) return;
+    tourIndex = (tourIndex + 1) % TOUR.length;
+    flyToStop(tourIndex);
+  }, DWELL_MS);
+}
+
+function animateProgress(startTs) {
+  cancelProgressAnim();
+  const bar = document.getElementById('tour-progress-bar');
+  function step(now) {
+    const pct = Math.min(100, ((now - startTs) / DWELL_MS) * 100);
+    bar.style.width = pct + '%';
+    if (pct < 100) progressAnim = requestAnimationFrame(step);
+  }
+  progressAnim = requestAnimationFrame(step);
+}
+
+function cancelProgressAnim() {
+  if (progressAnim) { cancelAnimationFrame(progressAnim); progressAnim = null; }
+  document.getElementById('tour-progress-bar').style.width = '0%';
+}
+
+function tourTogglePlay() {
+  tourPlaying = !tourPlaying;
+  document.getElementById('btn-play-pause').textContent = tourPlaying ? '⏸' : '▶';
+  if (tourPlaying) {
+    flyToStop(tourIndex);
+  } else {
+    map.stop();
+    clearTimeout(dwellTimer);
+    cancelProgressAnim();
+  }
+}
+
+function tourNext() {
+  clearTimeout(dwellTimer);
+  cancelProgressAnim();
+  tourIndex = (tourIndex + 1) % TOUR.length;
+  if (!tourPlaying) { tourPlaying = true; document.getElementById('btn-play-pause').textContent = '⏸'; }
+  flyToStop(tourIndex);
+}
+
+function tourPrev() {
+  clearTimeout(dwellTimer);
+  cancelProgressAnim();
+  tourIndex = (tourIndex - 1 + TOUR.length) % TOUR.length;
+  if (!tourPlaying) { tourPlaying = true; document.getElementById('btn-play-pause').textContent = '⏸'; }
+  flyToStop(tourIndex);
+}
+
+/* pause on manual map interaction */
+map.on('mousedown', () => { if (tourActive && tourPlaying) pauseForInteraction(); });
+map.on('touchstart', () => { if (tourActive && tourPlaying) pauseForInteraction(); });
+function pauseForInteraction() {
+  map.stop();
+  clearTimeout(dwellTimer);
+  cancelProgressAnim();
+  tourPlaying = false;
+  document.getElementById('btn-play-pause').textContent = '▶';
+}
+
+/* ── update card ── */
+function updateCard(stop) {
+  const panel = document.getElementById('tour-panel');
+  panel.classList.remove('text-in');
+  panel.style.setProperty('--city-color', stop.color);
+
+  document.getElementById('tour-city-tag').textContent = stop.city;
+  document.getElementById('tour-name-th').textContent  = '';
+  document.getElementById('tour-name-en').textContent  = '';
+  document.getElementById('tour-desc').textContent     = '';
+
+  requestAnimationFrame(() => {
+    document.getElementById('tour-name-th').textContent = stop.nameTh;
+    document.getElementById('tour-name-en').textContent = stop.nameEn;
+    document.getElementById('tour-desc').textContent    = stop.desc;
+    requestAnimationFrame(() => panel.classList.add('text-in'));
+  });
+}
+
+function updateDots(idx) {
+  document.querySelectorAll('.tour-dot').forEach((d, i) => {
+    d.classList.toggle('active', i === idx);
+  });
+}
+</script>
+</body>
+</html>

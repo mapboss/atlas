@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atlas — Map Platform by MAPBOSS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.css" rel="stylesheet">
+  <script src="https://unpkg.com/maplibre-gl@4/dist/maplibre-gl.js"></script>
+  <script src="https://unpkg.com/pmtiles@3/dist/pmtiles.js"></script>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      --bg: #07070a;
+      --accent: #e8c97a;
+      --overlay-mid: 0.0;
+      --overlay-transition: opacity 0.5s;
+    }
+
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); font-family: var(--font); }
+
+    /* ── Map ── */
+    #map { position: fixed; inset: 0; z-index: 0; }
+
+    /* ── Overlay ── */
+    #overlay {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      transition: background 0.6s ease;
+    }
+    /* extra mid-layer for light/standard readability */
+    #overlay-mid {
+      position: fixed; inset: 0; z-index: 1; pointer-events: none;
+      background: rgba(7,7,10, var(--overlay-mid));
+      transition: background 0.6s ease;
+    }
+
+    /* ── Nav ── */
+    #nav {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+      display: flex; align-items: center;
+      padding: 20px 28px;
+      animation: fadeDown 0.8s ease both;
+    }
+
+    #logo {
+      display: flex; align-items: baseline; gap: 8px;
+      text-decoration: none;
+    }
+    #logo-atlas {
+      font-size: 16px; font-weight: 800; letter-spacing: 0.12em;
+      color: #fff; text-transform: uppercase;
+    }
+    #logo-by {
+      font-size: 10px; font-weight: 500; letter-spacing: 0.14em;
+      color: rgba(255,255,255,0.35); text-transform: uppercase;
+    }
+
+    #nav-center {
+      display: flex; gap: 3px; margin: 0 auto;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.08);
+      border-radius: 24px; padding: 4px;
+      backdrop-filter: blur(16px);
+    }
+    .nav-style-btn {
+      padding: 5px 16px; border-radius: 18px; border: none;
+      background: transparent; color: rgba(255,255,255,0.45);
+      font-size: 12px; font-weight: 500; font-family: var(--font);
+      cursor: pointer; letter-spacing: 0.02em;
+      transition: background 0.2s, color 0.2s;
+    }
+    .nav-style-btn:hover { color: rgba(255,255,255,0.8); }
+    .nav-style-btn.active { background: rgba(255,255,255,0.12); color: #fff; }
+
+    #nav-links { display: flex; gap: 6px; margin-left: 20px; }
+    .nav-link {
+      padding: 6px 16px; border-radius: 20px; border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.06); color: rgba(255,255,255,0.7);
+      font-size: 12px; font-weight: 500; font-family: var(--font);
+      text-decoration: none; cursor: pointer;
+      backdrop-filter: blur(12px);
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .nav-link:hover { background: rgba(255,255,255,0.14); color: #fff; border-color: rgba(255,255,255,0.3); }
+
+    /* ── Hero ── */
+    #hero {
+      position: fixed; inset: 0; z-index: 5;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      text-align: center; pointer-events: none;
+      padding: 0 20px;
+      padding-bottom: 80px;
+    }
+
+    #hero-eyebrow {
+      font-size: 10px; font-weight: 600; letter-spacing: 0.22em;
+      text-transform: uppercase; color: var(--accent);
+      margin-bottom: 20px;
+      animation: fadeUp 0.7s 0.3s ease both;
+    }
+
+    #hero-title {
+      font-size: clamp(64px, 10vw, 110px);
+      font-weight: 900; letter-spacing: -0.03em; line-height: 1;
+      color: #fff;
+      animation: fadeUp 0.7s 0.45s ease both;
+    }
+
+    #hero-title span {
+      background: linear-gradient(135deg, #fff 0%, rgba(255,255,255,0.55) 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    #hero-sub-th {
+      font-size: clamp(16px, 2.2vw, 22px);
+      font-weight: 400; color: rgba(255,255,255,0.55);
+      margin-top: 16px; letter-spacing: 0.01em;
+      animation: fadeUp 0.7s 0.6s ease both;
+    }
+
+    #hero-sub-en {
+      font-size: 13px; font-weight: 400;
+      color: rgba(255,255,255,0.28);
+      margin-top: 8px; letter-spacing: 0.02em;
+      animation: fadeUp 0.7s 0.7s ease both;
+    }
+
+    #hero-cta {
+      display: flex; gap: 12px; margin-top: 40px;
+      pointer-events: auto;
+      animation: fadeUp 0.7s 0.85s ease both;
+    }
+
+    .cta-primary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 28px; border-radius: 50px;
+      background: #fff; color: #0a0a0d;
+      font-size: 14px; font-weight: 600; font-family: var(--font);
+      text-decoration: none; border: none; cursor: pointer;
+      letter-spacing: 0.01em;
+      transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.4);
+    }
+    .cta-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+      background: #f0f0f0;
+    }
+    .cta-primary .arrow { font-size: 16px; transition: transform 0.2s; }
+    .cta-primary:hover .arrow { transform: translateX(3px); }
+
+    .cta-secondary {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 28px; border-radius: 50px;
+      background: rgba(255,255,255,0.07); color: rgba(255,255,255,0.8);
+      font-size: 14px; font-weight: 500; font-family: var(--font);
+      text-decoration: none; border: 1px solid rgba(255,255,255,0.15); cursor: pointer;
+      letter-spacing: 0.01em;
+      backdrop-filter: blur(12px);
+      transition: transform 0.2s, background 0.2s, border-color 0.2s;
+    }
+    .cta-secondary:hover {
+      transform: translateY(-2px);
+      background: rgba(255,255,255,0.13);
+      border-color: rgba(255,255,255,0.3);
+      color: #fff;
+    }
+
+    /* ── Feature pills ── */
+    #hero-pills {
+      display: flex; gap: 8px; margin-top: 32px; flex-wrap: wrap; justify-content: center;
+      pointer-events: none;
+      animation: fadeUp 0.7s 1s ease both;
+    }
+    .pill {
+      font-size: 11px; font-weight: 500; letter-spacing: 0.04em;
+      padding: 5px 13px; border-radius: 20px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.1);
+      color: rgba(255,255,255,0.4);
+    }
+
+    /* ── City indicator ── */
+    #city-bar {
+      position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%);
+      z-index: 10; display: flex; align-items: center; gap: 20px;
+      animation: fadeUp 0.7s 1.1s ease both;
+    }
+    .city-item {
+      display: flex; align-items: center; gap: 7px;
+      font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase;
+      color: rgba(255,255,255,0.22); cursor: pointer;
+      transition: color 0.4s;
+    }
+    .city-item.active { color: rgba(255,255,255,0.75); }
+    .city-dot {
+      width: 5px; height: 5px; border-radius: 50%;
+      background: rgba(255,255,255,0.2);
+      transition: background 0.4s, transform 0.4s;
+    }
+    .city-item.active .city-dot {
+      background: var(--accent);
+      transform: scale(1.5);
+      box-shadow: 0 0 6px var(--accent);
+    }
+
+    /* ── Style label badge ── */
+    #style-badge {
+      position: fixed; bottom: 28px; right: 28px; z-index: 10;
+      font-size: 10px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase;
+      color: rgba(255,255,255,0.25);
+      animation: fadeUp 0.7s 1.2s ease both;
+    }
+
+    /* ── Scroll hint ── */
+    #scroll-hint {
+      position: fixed; bottom: 28px; left: 28px; z-index: 10;
+      display: flex; flex-direction: column; align-items: center; gap: 6px;
+      animation: fadeUp 0.7s 1.3s ease both;
+    }
+    #scroll-hint span {
+      font-size: 9px; font-weight: 600; letter-spacing: 0.16em;
+      text-transform: uppercase; color: rgba(255,255,255,0.2);
+    }
+    .scroll-line {
+      width: 1px; height: 32px;
+      background: linear-gradient(to bottom, rgba(255,255,255,0.25), transparent);
+      animation: scrollPulse 2s ease-in-out infinite;
+    }
+    @keyframes scrollPulse {
+      0%, 100% { opacity: 0.3; transform: scaleY(1); }
+      50%       { opacity: 0.8; transform: scaleY(0.6); }
+    }
+
+    /* ── Keyframes ── */
+    @keyframes fadeDown {
+      from { opacity: 0; transform: translateY(-12px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(16px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Loading ── */
+    #loading {
+      position: fixed; inset: 0; z-index: 100;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+      background: var(--bg); transition: opacity 0.6s;
+    }
+    #loading.hidden { opacity: 0; pointer-events: none; }
+    #loading-logo { font-size: 22px; font-weight: 900; letter-spacing: 0.12em; color: rgba(255,255,255,0.15); text-transform: uppercase; }
+    .spinner {
+      width: 28px; height: 28px; border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.08);
+      border-top-color: rgba(255,255,255,0.45);
+      animation: spin 0.7s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .maplibregl-ctrl-attrib { font-size: 10px !important; }
+    .maplibregl-ctrl-bottom-right { right: 28px !important; bottom: 56px !important; }
+  </style>
+</head>
+<body>
+
+<!-- Loading -->
+<div id="loading">
+  <div id="loading-logo">Atlas</div>
+  <div class="spinner"></div>
+</div>
+
+<!-- Map -->
+<div id="map"></div>
+<div id="overlay"></div>
+<div id="overlay-mid"></div>
+
+<!-- Nav -->
+<nav id="nav">
+  <a id="logo" href="#">
+    <span id="logo-atlas">Atlas</span>
+    <span id="logo-by">by MAPBOSS</span>
+  </a>
+
+  <div id="nav-center">
+    <button class="nav-style-btn" data-style="light"   onclick="setStyle(this)">Light</button>
+    <button class="nav-style-btn active" data-style="dark" onclick="setStyle(this)">Dark</button>
+    <button class="nav-style-btn" data-style="mbstyle" onclick="setStyle(this)">Standard</button>
+  </div>
+
+  <div id="nav-links">
+    <a class="nav-link" href="demo.html">Demo</a>
+    <a class="nav-link" href="editor.html">Editor</a>
+  </div>
+</nav>
+
+<!-- Hero -->
+<section id="hero">
+  <div id="hero-eyebrow">Map Platform</div>
+  <h1 id="hero-title"><span>Atlas</span></h1>
+  <p id="hero-sub-th">แผนที่ระดับโลก สำหรับประเทศไทย</p>
+  <p id="hero-sub-en">High-quality vector map styles &amp; PMTiles, built for the modern web.</p>
+
+  <div id="hero-cta">
+    <a class="cta-primary" href="demo.html">
+      Explore Demo <span class="arrow">→</span>
+    </a>
+    <a class="cta-secondary" href="editor.html">
+      Style Editor
+    </a>
+  </div>
+
+  <div id="hero-pills">
+    <span class="pill">PMTiles</span>
+    <span class="pill">MapLibre GL</span>
+    <span class="pill">3D Buildings</span>
+    <span class="pill">Thai Fonts</span>
+    <span class="pill">Open Data</span>
+  </div>
+</section>
+
+<!-- City indicator -->
+<div id="city-bar">
+  <div class="city-item active" data-city="bangkok" onclick="jumpCity(0)">
+    <div class="city-dot"></div> Bangkok
+  </div>
+  <div class="city-item" data-city="chiangmai" onclick="jumpCity(2)">
+    <div class="city-dot"></div> Chiang Mai
+  </div>
+  <div class="city-item" data-city="phuket" onclick="jumpCity(4)">
+    <div class="city-dot"></div> Phuket
+  </div>
+</div>
+
+<!-- Style badge -->
+<div id="style-badge">Dark</div>
+
+<!-- Scroll hint -->
+<div id="scroll-hint">
+  <div class="scroll-line"></div>
+  <span>Explore</span>
+</div>
+
+<script>
+/* ════════════════════════════════════
+   SETUP
+════════════════════════════════════ */
+const STYLES = {
+  light:   'styles/light.json',
+  dark:    'styles/dark.json',
+  mbstyle: 'styles/mbstyle.json',
+};
+const STYLE_LABELS = { light: 'Light', dark: 'Dark', mbstyle: 'Standard' };
+
+const protocol = new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles', protocol.tile.bind(protocol));
+
+const map = new maplibregl.Map({
+  container: 'map',
+  style: STYLES.dark,
+  center: [100.4913, 13.7500],
+  zoom: 14,
+  pitch: 45,
+  bearing: 0,
+  attributionControl: { compact: true },
+  interactive: false,
+});
+
+map.on('load', () => {
+  enable3D();
+  document.getElementById('loading').classList.add('hidden');
+  startCinematicTour();
+});
+
+function enable3D() {
+  if (map.getLayer('3d-buildings')) {
+    map.setLayoutProperty('3d-buildings', 'visibility', 'visible');
+  }
+}
+
+/* ════════════════════════════════════
+   CINEMATIC BACKGROUND TOUR
+════════════════════════════════════ */
+const BG_TOUR = [
+  {
+    city: 'bangkok',
+    center: [100.4913, 13.7500], zoom: 16.5, pitch: 62, bearing: -15,
+    flyDuration: 6500, dwell: 9000, bearingEnd:  18,
+  },
+  {
+    city: 'bangkok',
+    center: [100.4862, 13.7437], zoom: 16.2, pitch: 56, bearing: 80,
+    flyDuration: 5000, dwell: 8000, bearingEnd: 108,
+  },
+  {
+    city: 'chiangmai',
+    center: [98.9219, 18.8048], zoom: 15.5, pitch: 63, bearing: 5,
+    flyDuration: 11000, dwell: 9000, bearingEnd: 32,
+  },
+  {
+    city: 'chiangmai',
+    center: [98.9950, 18.7884], zoom: 15.8, pitch: 52, bearing: -12,
+    flyDuration: 4500, dwell: 8000, bearingEnd: 14,
+  },
+  {
+    city: 'phuket',
+    center: [98.2978, 7.8951], zoom: 14.2, pitch: 52, bearing: 22,
+    flyDuration: 11000, dwell: 9000, bearingEnd: 55,
+  },
+  {
+    city: 'phuket',
+    center: [98.3088, 7.8274], zoom: 15.8, pitch: 67, bearing: 5,
+    flyDuration: 5000, dwell: 9000, bearingEnd: 32,
+  },
+];
+
+let bgIndex = 0;
+let dwellTimer = null;
+let rotating = false;
+
+function startCinematicTour() {
+  bgIndex = 0;
+  flyBg(bgIndex);
+}
+
+function flyBg(idx) {
+  const stop = BG_TOUR[idx];
+  updateCityIndicator(stop.city);
+
+  map.flyTo({
+    center:   stop.center,
+    zoom:     stop.zoom,
+    pitch:    stop.pitch,
+    bearing:  stop.bearing,
+    duration: stop.flyDuration,
+    easing:   t => t < 0.5 ? 2*t*t : -1+(4-2*t)*t,
+    essential: true,
+  });
+
+  map.once('moveend', () => {
+    rotateDuring(stop.bearing, stop.bearingEnd, stop.dwell, () => {
+      bgIndex = (bgIndex + 1) % BG_TOUR.length;
+      flyBg(bgIndex);
+    });
+  });
+}
+
+function rotateDuring(from, to, duration, cb) {
+  map.easeTo({ bearing: to, duration, easing: x => x });
+  dwellTimer = setTimeout(cb, duration);
+}
+
+function jumpCity(idx) {
+  clearTimeout(dwellTimer);
+  map.stop();
+  bgIndex = idx;
+  flyBg(bgIndex);
+}
+
+function updateCityIndicator(city) {
+  document.querySelectorAll('.city-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.city === city);
+  });
+}
+
+/* ════════════════════════════════════
+   STYLE SWITCHER
+════════════════════════════════════ */
+let currentStyle = 'dark';
+
+const OVERLAY_CONFIG = {
+  dark: {
+    gradient: 'linear-gradient(to bottom, rgba(7,7,10,0.88) 0%, rgba(7,7,10,0.0) 22%, rgba(7,7,10,0.0) 52%, rgba(7,7,10,0.82) 78%, rgba(7,7,10,0.97) 100%), radial-gradient(ellipse 130% 90% at 50% 50%, transparent 30%, rgba(7,7,10,0.28) 100%)',
+    mid: '0.0',
+  },
+  light: {
+    gradient: 'linear-gradient(to bottom, rgba(7,7,10,0.82) 0%, rgba(7,7,10,0.28) 22%, rgba(7,7,10,0.28) 52%, rgba(7,7,10,0.88) 78%, rgba(7,7,10,0.97) 100%), radial-gradient(ellipse 130% 90% at 50% 50%, transparent 10%, rgba(7,7,10,0.18) 100%)',
+    mid: '0.38',
+  },
+  mbstyle: {
+    gradient: 'linear-gradient(to bottom, rgba(7,7,10,0.82) 0%, rgba(7,7,10,0.28) 22%, rgba(7,7,10,0.28) 52%, rgba(7,7,10,0.88) 78%, rgba(7,7,10,0.97) 100%), radial-gradient(ellipse 130% 90% at 50% 50%, transparent 10%, rgba(7,7,10,0.18) 100%)',
+    mid: '0.38',
+  },
+};
+
+function applyOverlay(style) {
+  const cfg = OVERLAY_CONFIG[style] || OVERLAY_CONFIG.dark;
+  document.getElementById('overlay').style.background = cfg.gradient;
+  document.documentElement.style.setProperty('--overlay-mid', cfg.mid);
+}
+
+function setStyle(btn) {
+  const style = btn.dataset.style;
+  if (style === currentStyle) return;
+  document.querySelectorAll('.nav-style-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('style-badge').textContent = STYLE_LABELS[style];
+  currentStyle = style;
+
+  const center  = map.getCenter();
+  const zoom    = map.getZoom();
+  const bearing = map.getBearing();
+  const pitch   = map.getPitch();
+
+  applyOverlay(style);
+
+  map.setStyle(STYLES[style]);
+  map.once('styledata', () => {
+    map.jumpTo({ center, zoom, bearing, pitch });
+    enable3D();
+  });
+}
+
+// apply initial overlay (dark)
+applyOverlay('dark');
+</script>
+</body>
+</html>
